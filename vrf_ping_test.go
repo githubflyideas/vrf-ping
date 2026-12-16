@@ -42,7 +42,7 @@ func TestRobustZ(t *testing.T) {
 }
 
 func BenchmarkRobustZ(b *testing.B) {
-	base := make([]float64, 240) // 4h 基线 @60s
+	base := make([]float64, 240) // 4h baseline at 60s
 	for i := range base {
 		base[i] = float64(i % 3)
 	}
@@ -79,7 +79,7 @@ func FuzzParseListLine(f *testing.F) {
 		if len(line) == 0 || line[0] == '#' {
 			return
 		}
-		// 只要求不 panic、不接受空 host
+		// Only require: no panic, and no empty host accepted.
 		tt, err := parseListLine(line, typ)
 		if err == nil && tt.Host == "" {
 			t.Fatalf("accepted empty host: %q", line)
@@ -94,7 +94,7 @@ func FuzzRobustZ(f *testing.F) {
 		for i, b := range raw {
 			series[i] = float64(b)
 		}
-		z := robustZ(x, series) // 不 panic、不产出 NaN 即可
+		z := robustZ(x, series) // just must not panic or produce NaN
 		if z != z {
 			t.Fatalf("NaN: x=%v series=%v", x, series)
 		}

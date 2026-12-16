@@ -289,7 +289,8 @@ func walkTargetLists(dir string, fn func(TargetCfg, error)) {
 func parseListLine(line, typ string) (TargetCfg, error) {
 	t := TargetCfg{Type: typ}
 	fields := strings.Fields(line)
-	if len(fields) == 0 { // fuzz 发现:纯空白行会越界 —— 上游会挡,但函数自身必须皮实
+	if len(fields) == 0 { // Found by fuzzing: an all-whitespace line indexed out of range.
+		// Callers guard against it, but the function itself must be sturdy.
 		return t, fmt.Errorf("empty line")
 	}
 	addr := fields[0]

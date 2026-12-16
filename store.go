@@ -16,11 +16,15 @@ import (
 	"time"
 )
 
-// Store 三层文件哲学:
-//   内存环  — 最近 24h,出图和检测直接读,进程内飞行记录器
-//   原始层  — data/<target>/YYYY-MM-DD.jsonl,append-only,到期整文件删除
-//   汇总层  — data/summary/<target>.jsonl,每天一行,永久保留
-// 没有数据库。文本文件可以 grep、可以 tar、永远不会"坏得打不开"。
+// Store is a three-layer file design:
+//   in-memory ring - the last 24h, read directly by graphs and the
+//     detector; the process-local flight recorder
+//   raw layer      - data/<target>/YYYY-MM-DD.jsonl, append-only,
+//     whole files deleted when they expire
+//   summary layer  - data/summary/<target>.jsonl, one line per day,
+//     kept forever
+// There is no database. Text files can be grepped and tarred, and can
+// never be "corrupt and unopenable".
 
 // ringSpan is how much history the in-memory ring holds, in seconds. It is a time
 // window, not a round count: a count sized for 1/min silently shrinks the window for
@@ -32,10 +36,10 @@ const ringSpan = 24 * 60 * 60
 type Store struct {
 	mu    sync.RWMutex
 	dir   string
-	names []string          // 目标显示名(保序)
-	dirs  map[string]string // name -> 目录名
+	names []string          // target display names, in order
+	dirs  map[string]string // name -> directory name
 	rings map[string][]Round
-	total uint64 // 本进程累计轮数(心跳用)
+	total uint64 // rounds this process has run (heartbeat)
 	start time.Time
 	cold  map[string]bool // day files Tier has already downsampled; only Tier touches it
 }
@@ -148,7 +152,9 @@ func (s *Store) dayFile(name, day string) string {
 	return filepath.Join(s.dir, dir, day+".jsonl")
 }
 
-// Append 先落盘再进环:进程崩溃时宁可环里少一条,不可文件里丢一条。
+// Append writes to disk before entering the ring: if the process
+// crashes, a round missing from the ring is acceptable, a round lost
+// from the file is not.
 func (s *Store) Append(name string, r Round) error {
 	return s.appendContext(name, "", r)
 }
@@ -217,7 +223,8 @@ func ringAppend(ring []Round, r Round) []Round {
 	return ring
 }
 
-// Replay 开机回放昨天+今天的文件,重建飞行记录器。
+// Replay replays yesterday's and today's files at startup to rebuild
+// the flight recorder.
 func (s *Store) Replay() {
 	days := []string{
 		time.Now().AddDate(0, 0, -1).Format("2006-01-02"),
@@ -253,7 +260,8 @@ func (s *Store) Replay() {
 	}
 }
 
-// Recent 返回 since 之后的轮(拷贝,调用方随便用)。
+// Recent returns the rounds after since (a copy; the caller may do
+// what it likes with it).
 func (s *Store) Recent(name string, since int64) []Round {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -413,7 +421,8 @@ func (s *Store) Counters() (uint64, time.Time) {
 	return s.total, s.start
 }
 
-// Stats 对一组轮做分布统计。这里是"存分布不存均值"兑现的地方。
+// Stats computes distribution statistics over a set of rounds. This
+// is where "store the distribution, not the mean" pays off.
 type Stats struct {
 	Rounds  int     `json:"rounds"`
 	P50     float64 `json:"p50"`
@@ -447,7 +456,7 @@ func calcStats(rounds []Round) Stats {
 	return st
 }
 
-// pct 要求已排序。
+// pct requires its input sorted.
 func pct(sorted []float64, p float64) float64 {
 	if len(sorted) == 0 {
 		return 0
@@ -456,7 +465,8 @@ func pct(sorted []float64, p float64) float64 {
 	return sorted[idx]
 }
 
-// Retention:保留期就是 rm。按天分文件让清理不需要任何压缩整理逻辑。
+// Retention is just rm: one file per day means cleanup needs no
+// compaction logic at all.
 // downsampleRound collapses a round's samples to [min, median, P90, max].
 // The round itself is preserved — same timestamp, same sent/recv counts, same burst
 // flag and z-score — so cold data flows through the exact same code path as hot data.

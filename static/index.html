@@ -303,7 +303,7 @@ async function loadTargets() {
   if ((!current || !visible.some(t => t.name === current)) && visible.length) current = visible[0].name;
 }
 
-let sel = null; // {from,to} 自定义查询区间(unix 秒)
+let sel = null; // {from,to} custom query range (unix seconds)
 // Text alternative for the canvas (WCAG 1.1.1): the window in one sentence, and the
 // history in at most 12 equal slices, so the shape of the curve is not visual-only.
 function describeChart(t, winLabel, info, st) {
@@ -329,16 +329,18 @@ function describeChart(t, winLabel, info, st) {
   }
 }
 let renderSeq = 0;
-let inflight = null; // 正在飞的 series 请求 —— 新请求发起前先掐掉它,
-                     // 否则快速点击会在服务端堆起一串没人要的慢查询,互相拖死。
-let rendering = false; // 一次渲染(含慢速 band 查询)是否仍在进行
+let inflight = null; // the series request in flight - abort it before
+                     // starting a new one, or fast clicking piles up
+                     // unwanted slow queries on the server that drag
+                     // each other down.
+let rendering = false; // whether a render (incl. the slow band query) is running
 async function render() {
   const seq = ++renderSeq;
   rendering = true;
   try {
     await renderInner(seq);
   } finally {
-    if (seq === renderSeq) rendering = false; // 只有最新一次才解锁
+    if (seq === renderSeq) rendering = false; // only the newest render unlocks
   }
 }
 
@@ -358,12 +360,12 @@ async function renderInner(seq) {
   try {
     rounds = await api(url, { signal: ctl.signal }) || [];
   } catch (e) {
-    if (e.name === 'AbortError') return; // 被新点击取代,静默退出
+    if (e.name === 'AbortError') return; // superseded by a newer click; exit quietly
     throw e;
   } finally {
     if (inflight === ctl) inflight = null;
   }
-  if (seq !== renderSeq) return; // 过期响应:已切走,丢弃
+  if (seq !== renderSeq) return; // stale response: already moved on, discard
 
   const smoke = [], median = [], lossBars = [], burstPts = [];
   let sent = 0, recv = 0, bursts = 0;
@@ -379,7 +381,7 @@ async function renderInner(seq) {
       median.push([ts, rmed]);
     }
     (r.ms || []).forEach(v => {
-      smoke.push([ts, v, rmed ? Math.abs(v - rmed) / rmed : 0]); // 维度2 = 偏离该轮中位数的比例
+      smoke.push([ts, v, rmed ? Math.abs(v - rmed) / rmed : 0]); // dimension 2 = deviation from the round median, as a ratio
       pool.push(v);
     });
     sent += r.s; recv += r.r;
@@ -423,7 +425,8 @@ async function renderInner(seq) {
                formatter: v => {
                  const d = new Date(v);
                  const p = n => String(n).padStart(2, '0');
-                 // 长窗口显示日期,短窗口显示时刻;跨天时两行都给
+                 // Long windows show the date, short ones the time; across
+                 // midnight both lines are shown.
                  const span = sel ? (sel.to - sel.from) : minutes * 60;
                  if (span > 86400) return `${p(d.getMonth()+1)}-${p(d.getDate())}`;
                  if (span > 21600) return `${p(d.getMonth()+1)}-${p(d.getDate())}\n${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -456,7 +459,8 @@ async function renderInner(seq) {
         if (i.b) html += ` <span style="color:${cssv('--alert')}">· ◆ burst z=${i.z ? i.z.toFixed(2) : '—'}</span>`;
         return html;
       } },
-    // 荧光束渐变:贴线的样本 = 炽亮核心,散开的样本渐冷渐暗
+    // Fluorescent-beam gradient: samples on the line are the bright
+    // core, scattered samples cool and dim.
     visualMap: { show: false, type: 'continuous', dimension: 2, min: 0, max: 0.5,
       seriesIndex: 0,
       inRange: { color: [cssv('--smoke-hot'), cssv('--smoke-mid'), cssv('--smoke-cool')],
@@ -533,14 +537,14 @@ async function loadHealth() {
 loadHealth();
 setInterval(loadHealth, 10000);
 
-// 版本号显示在底部条
+// The version is shown in the bottom bar.
 fetch('/api/version').then(r => r.json()).then(d => {
   const el = document.getElementById('ver');
   if (el && d.version) el.textContent = 'v' + d.version.replace(/^v/, '');
 }).catch(() => {});
 
 render();
-setInterval(() => { if (!rendering) render(); }, 60000); // 慢查询进行中时跳过本次自动刷新
+setInterval(() => { if (!rendering) render(); }, 60000); // skip this auto-refresh while a slow query runs
 // Long windows: smoke is a hot-data privilege — beyond 24h you get the
 
 $('themeBtn').onclick = () => {

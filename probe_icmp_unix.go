@@ -64,11 +64,11 @@ func icmpRoundTarget(t TargetCfg, packets int, gap, timeout time.Duration) (Roun
 			if err == syscall.EADDRNOTAVAIL || err == syscall.ENODEV || err == syscall.EPERM || err == syscall.EACCES {
 				return probeError(fmt.Errorf("ICMP send: %w", err))
 			}
-			continue // 单包发送失败不终止整轮
+			continue // one failed send does not end the round
 		}
 		collect(fd, raw, id, nonce, sendAt, got, &r, time.Now().Add(gap))
 	}
-	// 尾窗:等最后一批在途包
+	// Tail window: wait for the last packets still in flight.
 	collect(fd, raw, id, nonce, sendAt, got, &r, time.Now().Add(timeout))
 	return r, nil
 }
@@ -91,12 +91,12 @@ func collect(fd int, raw bool, id int, nonce [4]byte, sendAt []time.Time, got []
 		}
 		wait := remain
 		if wait > 50*time.Millisecond {
-			wait = 50 * time.Millisecond // 50ms 一跳,保证按时退出
+			wait = 50 * time.Millisecond // 50ms hops, so we exit on time
 		}
 		if wait < time.Millisecond {
 			wait = time.Millisecond
 		}
-		tv := syscall.NsecToTimeval(wait.Nanoseconds()) // 可移植:linux/darwin 的 Timeval 字段类型不同
+		tv := syscall.NsecToTimeval(wait.Nanoseconds()) // Portable: the Timeval field types differ between linux and darwin.
 		syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv)
 		n, _, err := syscall.Recvfrom(fd, buf, 0)
 		now := time.Now()
@@ -107,17 +107,18 @@ func collect(fd int, raw bool, id int, nonce [4]byte, sendAt []time.Time, got []
 			return
 		}
 		pkt := buf[:n]
-		if raw && n >= 20 { // raw socket 带 IP 头,剥掉
+		if raw && n >= 20 { // raw sockets include the IP header; strip it
 			ihl := int(pkt[0]&0x0f) * 4
 			if n <= ihl {
 				continue
 			}
 			pkt = pkt[ihl:n]
 		}
-		if len(pkt) < 8+len(icmpMagic)+4 || pkt[0] != 0 { // 只认 echo reply
+		if len(pkt) < 8+len(icmpMagic)+4 || pkt[0] != 0 { // echo replies only
 			continue
 		}
-		// raw socket 会收到本机所有 ICMP 回包,靠 id+nonce 隔离并发目标
+		// A raw socket receives every ICMP reply on the host; id+nonce
+		// separates concurrent targets.
 		if raw && int(binary.BigEndian.Uint16(pkt[4:6])) != id {
 			continue
 		}
