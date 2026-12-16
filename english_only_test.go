@@ -329,12 +329,12 @@ func TestEnglishOnlyExtractors(t *testing.T) {
 		{"js block comment", slashComments("/* "+ja+" */ var a = 1;", true), 1},
 		{"css block comment", slashComments("/* "+zh+" */ a { color: red; }", false), 1},
 		{"css url", slashComments("a { background: url(http://example.com/"+zh+".png); }", false), 0},
-		{"yaml comment", hashComments("key: value # note "+zh), 1},
-		{"yaml quoted value", hashComments("key: \""+zh+" # not a comment\""), 0},
-		{"shell fragment", hashComments("echo http://example.com/#"+zh), 0},
-		{"html comment", htmlComments("<p>"+zh+"</p><!-- "+zh+" --><p>x</p>"), 1},
-		{"html inline script comment", inlineScriptComments("<script>var a = \""+zh+"\"; // "+zh+"</script>"), 1},
-		{"html inline script string", inlineScriptComments("<script>var a = \""+zh+"\"; // English</script>"), 0},
+		{"yaml comment", hashComments("key: value # note " + zh), 1},
+		{"yaml quoted value", hashComments("key: \"" + zh + " # not a comment\""), 0},
+		{"shell fragment", hashComments("echo http://example.com/#" + zh), 0},
+		{"html comment", htmlComments("<p>" + zh + "</p><!-- " + zh + " --><p>x</p>"), 1},
+		{"html inline script comment", inlineScriptComments("<script>var a = \"" + zh + "\"; // " + zh + "</script>"), 1},
+		{"html inline script string", inlineScriptComments("<script>var a = \"" + zh + "\"; // English</script>"), 0},
 	}
 	for _, tc := range cases {
 		n := 0
